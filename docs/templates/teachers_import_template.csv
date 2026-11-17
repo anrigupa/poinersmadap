@@ -1,8 +1,6 @@
-nip,nama_lengkap,nomor_hp,email,teacher_type,assigned_class
-197508152000031005,Drs. H. Muhammad Idris M.Pd,081234560001,idris.smadap@gmail.com,homeroom,X.A
-198004122005012008,Hj. St. Nurhalizah S.Pd,081234560002,nurhalizah@smadap.sch.id,homeroom,XI.A
-198207192008041003,Drs. Joko Susilo M.Pd,081234560003,joko.susilo@smadap.sch.id,homeroom,XII.A
-198503152010012014,Dra. Hj. Nurhayati M.Pd,081234560004,nurhayati.bk@smadap.sch.id,counselor,
-198909242015021002,Faisal S.Pd,081234560005,faisal.bk@smadap.sch.id,counselor,
-197801012003121004,Baharuddin S.Pd M.Si,081234560006,baharuddin@smadap.sch.id,teacher,
-199203102019032011,Andi Tenri S.Pd,081234560007,andi.tenri@smadap.sch.id,teacher,
+nip,full_name,email,password,teacher_type,specialization,phone_number
+197508152000031005,Drs. H. Muhammad Idris M.Pd,idris.smadap@gmail.com,Guru1975!,teacher,wali_kelas,081234560001
+198503152010012014,Dra. Hj. Nurhayati M.Pd,nurhayati.bk@smadap.sch.id,Guru1985!,counselor,guru_bk,081234560004
+197801012003121004,Baharuddin S.Pd M.Si,baharuddin@smadap.sch.id,Guru1978!,teacher,guru_mapel,081234560006
+198004122005012008,Hj. St. Nurhalizah S.Pd,nurhalizah@smadap.sch.id,Guru1980!,teacher,guru_piket,081234560002
+198909242015021002,Faisal S.Pd,faisal.bk@smadap.sch.id,Guru1989!,counselor,guru_bk,081234560005

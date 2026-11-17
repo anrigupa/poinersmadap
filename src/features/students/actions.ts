@@ -27,6 +27,7 @@ import {
   StudentFormData,
   resetStudentPasswordSchema,
 } from "@/features/students/schemas";
+import { BulkStudentRow } from "@/lib/utils/csvParser";
 
 async function checkAdminAccess<T = any>(actionName: string): Promise<ActionResponse<T> | null> {
   const session = await getCurrentSession();
@@ -1042,4 +1043,279 @@ export async function searchStudentPublicAction(
   }
 
   return null;
+}
+
+// -------------------------------------------------------------
+// BULK IMPORT STUDENTS (CREATE SUPABASE AUTH, PROFILES & STUDENTS)
+// -------------------------------------------------------------
+
+export interface BulkImportStudentsResult {
+  total: number;
+  successCount: number;
+  failureCount: number;
+  errors: Array<{
+    rowNumber: number;
+    identifier: string;
+    name: string;
+    reason: string;
+  }>;
+  importedItems: Array<{
+    id: string;
+    nis: string;
+    fullName: string;
+    email: string;
+    initialPassword?: string;
+  }>;
+}
+
+export async function bulkImportStudentsAction(
+  rows: BulkStudentRow[]
+): Promise<ActionResponse<BulkImportStudentsResult>> {
+  const authErr = await checkAdminAccess("mengimpor data siswa massal");
+  if (authErr) return authErr;
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return {
+      success: false,
+      message: "Tidak ada data siswa yang valid untuk diimpor.",
+    };
+  }
+
+  const result: BulkImportStudentsResult = {
+    total: rows.length,
+    successCount: 0,
+    failureCount: 0,
+    errors: [],
+    importedItems: [],
+  };
+
+  const seenNis = new Set<string>();
+  const seenNisn = new Set<string>();
+  const seenEmail = new Set<string>();
+
+  const existingNisSet = new Set<string>();
+  const existingNisnSet = new Set<string>();
+  const existingEmailSet = new Set<string>();
+
+  if (isSupabaseLive()) {
+    try {
+      const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : await createClient();
+      const { data: dbStudents } = await supabase.from("students").select("nis, nisn");
+      if (dbStudents) {
+        dbStudents.forEach((s) => {
+          if (s.nis) existingNisSet.add(s.nis.trim());
+          if (s.nisn) existingNisnSet.add(s.nisn.trim());
+        });
+      }
+      const { data: dbProfiles } = await supabase.from("profiles").select("email");
+      if (dbProfiles) {
+        dbProfiles.forEach((p) => {
+          if (p.email) existingEmailSet.add(p.email.trim().toLowerCase());
+        });
+      }
+    } catch (err) {
+      console.warn("Bulk student duplicate check query warning:", err);
+    }
+  }
+
+  INITIAL_STUDENTS.forEach((s) => {
+    if (s.nis) existingNisSet.add(s.nis.trim());
+    if (s.nisn) existingNisnSet.add(s.nisn.trim());
+    if (s.email) existingEmailSet.add(s.email.trim().toLowerCase());
+  });
+
+  const supabase = isSupabaseLive()
+    ? process.env.SUPABASE_SERVICE_ROLE_KEY
+      ? createAdminClient()
+      : await createClient()
+    : null;
+
+  for (const row of rows) {
+    const nis = row.nis.trim();
+    const nisn = row.nisn?.trim() || "";
+    const email = row.email.trim().toLowerCase();
+    const fullName = row.fullName.trim();
+    const password = row.password || `Siswa${nis}!`;
+
+    // 1. Check duplicate NIS
+    if (seenNis.has(nis) || existingNisSet.has(nis)) {
+      result.failureCount++;
+      result.errors.push({
+        rowNumber: row.rowNumber,
+        identifier: nis,
+        name: fullName,
+        reason: `NIS "${nis}" sudah terdaftar dalam sistem.`,
+      });
+      continue;
+    }
+
+    // 2. Check duplicate NISN (if provided)
+    if (nisn && (seenNisn.has(nisn) || existingNisnSet.has(nisn))) {
+      result.failureCount++;
+      result.errors.push({
+        rowNumber: row.rowNumber,
+        identifier: nis,
+        name: fullName,
+        reason: `NISN "${nisn}" sudah terdaftar dalam sistem.`,
+      });
+      continue;
+    }
+
+    // 3. Check duplicate Email
+    if (seenEmail.has(email) || existingEmailSet.has(email)) {
+      result.failureCount++;
+      result.errors.push({
+        rowNumber: row.rowNumber,
+        identifier: nis,
+        name: fullName,
+        reason: `Email "${email}" sudah terdaftar dalam sistem.`,
+      });
+      continue;
+    }
+
+    // Step 4: Provision user in Supabase Auth & Database
+    if (supabase && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        const { data: authData, error: authErr } = await (supabase as any).auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          app_metadata: { role: "siswa" },
+          user_metadata: {
+            full_name: fullName,
+            role: "student",
+            nis,
+            nisn: nisn || undefined,
+            class_name: row.className,
+          },
+        });
+
+        if (authErr || !authData?.user) {
+          result.failureCount++;
+          result.errors.push({
+            rowNumber: row.rowNumber,
+            identifier: nis,
+            name: fullName,
+            reason: authErr?.message || "Gagal membuat akun Supabase Auth.",
+          });
+          continue;
+        }
+
+        const profileId = authData.user.id;
+
+        // Upsert profile record
+        await supabase.from("profiles").upsert({
+          id: profileId,
+          email,
+          full_name: fullName,
+          role: "student",
+        });
+
+        // Insert student record
+        const { data: newStudent, error: studentErr } = await supabase
+          .from("students")
+          .insert({
+            profile_id: profileId,
+            nis,
+            nisn: nisn || null,
+            class_name: row.className,
+            gender: row.gender,
+            parent_name: row.parentName || null,
+            parent_phone: row.parentPhone || null,
+            total_violation_points: 0,
+            total_merit_points: 0,
+            status: "active",
+          })
+          .select("id")
+          .single();
+
+        if (studentErr || !newStudent) {
+          try {
+            await (supabase as any).auth.admin.deleteUser(profileId);
+          } catch {}
+          result.failureCount++;
+          result.errors.push({
+            rowNumber: row.rowNumber,
+            identifier: nis,
+            name: fullName,
+            reason: studentErr?.message || "Gagal menyimpan data siswa ke database.",
+          });
+          continue;
+        }
+
+        seenNis.add(nis);
+        existingNisSet.add(nis);
+        if (nisn) {
+          seenNisn.add(nisn);
+          existingNisnSet.add(nisn);
+        }
+        seenEmail.add(email);
+        existingEmailSet.add(email);
+
+        result.successCount++;
+        result.importedItems.push({
+          id: newStudent.id,
+          nis,
+          fullName,
+          email,
+          initialPassword: password,
+        });
+      } catch (rowErr: any) {
+        result.failureCount++;
+        result.errors.push({
+          rowNumber: row.rowNumber,
+          identifier: nis,
+          name: fullName,
+          reason: rowErr.message || "Kesalahan tak terduga saat memproses baris.",
+        });
+      }
+    } else {
+      // In-memory fallback (Development mode)
+      const mockId = `std-bulk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const createdItem: StudentItem = {
+        id: mockId,
+        profileId: `usr-${mockId}`,
+        nisn: nisn || "-",
+        nis,
+        fullName,
+        email,
+        className: row.className,
+        gender: row.gender,
+        totalViolationPoints: 0,
+        totalMeritPoints: 0,
+        status: "active",
+        parentName: row.parentName || null,
+        parentPhone: row.parentPhone || null,
+        createdAt: new Date().toISOString(),
+      };
+      INITIAL_STUDENTS.unshift(createdItem);
+
+      seenNis.add(nis);
+      existingNisSet.add(nis);
+      if (nisn) {
+        seenNisn.add(nisn);
+        existingNisnSet.add(nisn);
+      }
+      seenEmail.add(email);
+      existingEmailSet.add(email);
+
+      result.successCount++;
+      result.importedItems.push({
+        id: mockId,
+        nis,
+        fullName,
+        email,
+        initialPassword: password,
+      });
+    }
+  }
+
+  safeRevalidatePath("/admin/students");
+  safeRevalidatePath("/siswa");
+
+  return {
+    success: result.successCount > 0,
+    message: `Import massal selesai: ${result.successCount} siswa berhasil ditambahkan, ${result.failureCount} gagal.`,
+    data: result,
+  };
 }

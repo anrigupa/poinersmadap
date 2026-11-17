@@ -4,6 +4,7 @@ import { useState, useTransition, useEffect } from "react";
 import {
   Search,
   UserPlus,
+  Upload,
   Users,
   CheckCircle2,
   ArrowUpDown,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import TeacherTable from "@/features/teachers/components/TeacherTable";
 import TeacherModal from "@/features/teachers/components/TeacherModal";
+import BulkImportTeachersModal from "@/features/teachers/components/BulkImportTeachersModal";
 import ResetPasswordModal from "@/features/teachers/components/ResetPasswordModal";
 import DeleteTeacherDialog from "@/features/teachers/components/DeleteTeacherDialog";
 import PaginationControls from "@/features/rules/components/PaginationControls";
@@ -44,6 +46,7 @@ export default function TeacherManagementClient({
 
   // Modals state
   const [isTeacherModalOpen, setIsTeacherModalOpen] = useState(false);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
   const [teacherToEdit, setTeacherToEdit] = useState<TeacherItem | null>(null);
 
   const [isResetPasswordOpen, setIsResetPasswordOpen] = useState(false);
@@ -132,15 +135,27 @@ export default function TeacherManagementClient({
           </h1>
         </div>
 
-        {/* Action Button */}
-        <button
-          type="button"
-          onClick={handleOpenAddTeacher}
-          className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition shadow-sm shadow-blue-500/20 inline-flex items-center justify-center gap-2 cursor-pointer shrink-0"
-        >
-          <UserPlus className="w-4 h-4" />
-          <span>Tambah Guru Baru (+Akun Auth)</span>
-        </button>
+        {/* Action Buttons */}
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setIsBulkImportOpen(true)}
+            className="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 font-semibold text-xs transition shadow-2xs inline-flex items-center justify-center gap-2 cursor-pointer shrink-0"
+            title="Import Massal Guru via File CSV"
+          >
+            <Upload className="w-4 h-4 text-slate-600" />
+            <span>Import CSV</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleOpenAddTeacher}
+            className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs transition shadow-sm shadow-blue-500/20 inline-flex items-center justify-center gap-2 cursor-pointer shrink-0"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Tambah Guru Baru</span>
+          </button>
+        </div>
       </div>
 
       {/* Filter & Search Bar */}
@@ -240,6 +255,15 @@ export default function TeacherManagementClient({
       />
 
       {/* Modals */}
+      <BulkImportTeachersModal
+        isOpen={isBulkImportOpen}
+        onClose={() => setIsBulkImportOpen(false)}
+        onSuccess={() => {
+          showToast("Data guru berhasil diimpor!");
+          reloadData();
+        }}
+      />
+
       <TeacherModal
         isOpen={isTeacherModalOpen}
         onClose={() => setIsTeacherModalOpen(false)}

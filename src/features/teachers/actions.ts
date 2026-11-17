@@ -25,6 +25,7 @@ import {
   TeacherFormData,
   resetPasswordSchema,
 } from "@/features/teachers/schemas";
+import { BulkTeacherRow } from "@/lib/utils/csvParser";
 
 async function checkAdminAccess<T = any>(actionName: string): Promise<ActionResponse<T> | null> {
   const session = await getCurrentSession();
@@ -736,5 +737,270 @@ export async function resetTeacherPasswordAction(
     success: true,
     message: `Kata sandi akun guru berhasil diperbarui! Password baru sementara: "${finalPassword}"`,
     data: { generatedPassword: finalPassword },
+  };
+}
+
+// -------------------------------------------------------------
+// BULK IMPORT TEACHERS (CREATE SUPABASE AUTH, PROFILES & TEACHERS)
+// -------------------------------------------------------------
+
+export interface BulkImportTeachersResult {
+  total: number;
+  successCount: number;
+  failureCount: number;
+  errors: Array<{
+    rowNumber: number;
+    identifier: string;
+    name: string;
+    reason: string;
+  }>;
+  importedItems: Array<{
+    id: string;
+    nip: string;
+    fullName: string;
+    email: string;
+    initialPassword?: string;
+  }>;
+}
+
+export async function bulkImportTeachersAction(
+  rows: BulkTeacherRow[]
+): Promise<ActionResponse<BulkImportTeachersResult>> {
+  const authErr = await checkAdminAccess("mengimpor data guru massal");
+  if (authErr) return authErr;
+
+  if (!Array.isArray(rows) || rows.length === 0) {
+    return {
+      success: false,
+      message: "Tidak ada data guru yang valid untuk diimpor.",
+    };
+  }
+
+  const result: BulkImportTeachersResult = {
+    total: rows.length,
+    successCount: 0,
+    failureCount: 0,
+    errors: [],
+    importedItems: [],
+  };
+
+  const seenNip = new Set<string>();
+  const seenEmail = new Set<string>();
+
+  const existingNipSet = new Set<string>();
+  const existingEmailSet = new Set<string>();
+
+  if (isSupabaseLive()) {
+    try {
+      const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : await createClient();
+      const { data: dbTeachers } = await supabase.from("teachers").select("nip");
+      if (dbTeachers) {
+        dbTeachers.forEach((t) => {
+          if (t.nip) existingNipSet.add(t.nip.trim());
+        });
+      }
+      const { data: dbProfiles } = await supabase.from("profiles").select("email");
+      if (dbProfiles) {
+        dbProfiles.forEach((p) => {
+          if (p.email) existingEmailSet.add(p.email.trim().toLowerCase());
+        });
+      }
+    } catch (err) {
+      console.warn("Bulk teacher duplicate check query warning:", err);
+    }
+  }
+
+  INITIAL_TEACHERS.forEach((t) => {
+    if (t.nip) existingNipSet.add(t.nip.trim());
+    if (t.email) existingEmailSet.add(t.email.trim().toLowerCase());
+  });
+
+  const supabase = isSupabaseLive()
+    ? process.env.SUPABASE_SERVICE_ROLE_KEY
+      ? createAdminClient()
+      : await createClient()
+    : null;
+
+  for (const row of rows) {
+    const nip = row.nip.trim();
+    const email = row.email.trim().toLowerCase();
+    const fullName = row.fullName.trim();
+    const password = row.password || `Guru${nip.slice(-4) || "123"}!`;
+
+    // 1. Check duplicate NIP
+    if (seenNip.has(nip) || existingNipSet.has(nip)) {
+      result.failureCount++;
+      result.errors.push({
+        rowNumber: row.rowNumber,
+        identifier: nip,
+        name: fullName,
+        reason: `NIP "${nip}" sudah terdaftar dalam sistem.`,
+      });
+      continue;
+    }
+
+    // 2. Check duplicate Email
+    if (seenEmail.has(email) || existingEmailSet.has(email)) {
+      result.failureCount++;
+      result.errors.push({
+        rowNumber: row.rowNumber,
+        identifier: nip,
+        name: fullName,
+        reason: `Email "${email}" sudah terdaftar dalam sistem.`,
+      });
+      continue;
+    }
+
+    if (supabase && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        // Step 1: Create Supabase Auth user
+        const { data: authData, error: authErr } = await (supabase as any).auth.admin.createUser({
+          email,
+          password,
+          email_confirm: true,
+          app_metadata: {
+            role: "guru",
+            teacher_type: row.teacherType,
+          },
+          user_metadata: {
+            full_name: fullName,
+            role: "teacher",
+            teacher_type: row.teacherType,
+            nip,
+          },
+        });
+
+        if (authErr || !authData?.user) {
+          result.failureCount++;
+          result.errors.push({
+            rowNumber: row.rowNumber,
+            identifier: nip,
+            name: fullName,
+            reason: authErr?.message || "Gagal membuat akun Supabase Auth.",
+          });
+          continue;
+        }
+
+        const profileId = authData.user.id;
+
+        // Step 2: Upsert profile
+        await supabase.from("profiles").upsert({
+          id: profileId,
+          email,
+          full_name: fullName,
+          role: "teacher",
+          phone_number: row.phoneNumber || null,
+        });
+
+        // Step 3: Insert teacher record
+        let { data: newTeacher, error: teacherErr } = await supabase
+          .from("teachers")
+          .insert({
+            profile_id: profileId,
+            nip,
+            teacher_type: row.teacherType,
+            specialization: row.specialization,
+            assigned_class: row.assignedClass || null,
+            phone_number: row.phoneNumber || null,
+          })
+          .select("id")
+          .single();
+
+        if (
+          teacherErr &&
+          (teacherErr.message?.includes("teacher_type") ||
+            teacherErr.message?.includes("phone_number"))
+        ) {
+          const fallbackInsert = await supabase
+            .from("teachers")
+            .insert({
+              profile_id: profileId,
+              nip,
+              specialization: row.specialization,
+              assigned_class: row.assignedClass || null,
+            })
+            .select("id")
+            .single();
+          newTeacher = fallbackInsert.data;
+          teacherErr = fallbackInsert.error;
+        }
+
+        if (teacherErr || !newTeacher) {
+          try {
+            await (supabase as any).auth.admin.deleteUser(profileId);
+          } catch {}
+          result.failureCount++;
+          result.errors.push({
+            rowNumber: row.rowNumber,
+            identifier: nip,
+            name: fullName,
+            reason: teacherErr?.message || "Gagal menyimpan data guru ke database.",
+          });
+          continue;
+        }
+
+        seenNip.add(nip);
+        existingNipSet.add(nip);
+        seenEmail.add(email);
+        existingEmailSet.add(email);
+
+        result.successCount++;
+        result.importedItems.push({
+          id: newTeacher.id,
+          nip,
+          fullName,
+          email,
+          initialPassword: password,
+        });
+      } catch (rowErr: any) {
+        result.failureCount++;
+        result.errors.push({
+          rowNumber: row.rowNumber,
+          identifier: nip,
+          name: fullName,
+          reason: rowErr.message || "Kesalahan tak terduga saat memproses baris guru.",
+        });
+      }
+    } else {
+      // In-memory fallback (Development mode)
+      const mockId = `tch-bulk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const createdItem: TeacherItem = {
+        id: mockId,
+        profileId: `usr-${mockId}`,
+        nip,
+        fullName,
+        email,
+        teacher_type: row.teacherType,
+        specialization: row.specialization,
+        assignedClass: row.assignedClass || null,
+        phoneNumber: row.phoneNumber || null,
+        status: "active",
+        createdAt: new Date().toISOString(),
+      };
+      INITIAL_TEACHERS.unshift(createdItem);
+
+      seenNip.add(nip);
+      existingNipSet.add(nip);
+      seenEmail.add(email);
+      existingEmailSet.add(email);
+
+      result.successCount++;
+      result.importedItems.push({
+        id: mockId,
+        nip,
+        fullName,
+        email,
+        initialPassword: password,
+      });
+    }
+  }
+
+  safeRevalidatePath("/admin/teachers");
+  safeRevalidatePath("/guru");
+
+  return {
+    success: result.successCount > 0,
+    message: `Import massal selesai: ${result.successCount} guru berhasil ditambahkan, ${result.failureCount} gagal.`,
+    data: result,
   };
 }

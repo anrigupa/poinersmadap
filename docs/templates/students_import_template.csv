@@ -1,8 +1,6 @@
-nisn,nis,nama_lengkap,kelas,jenis_kelamin,nama_orang_tua,no_hp_orang_tua,email,status
-0071234561,10501,Andi Muhammad Fikri,X.A,L,Andi Rustam,081234567890,0071234561@smadap.sch.id,active
-0071234562,10502,Nurul Annisa,X.A,P,H. Mansyur,081234567891,,active
-0071234563,10503,Ahmad Gazali,X.B,L,Gazali Rahman,081234567892,ahmad.gazali@gmail.com,active
-0061234571,10301,Muh. Rezky Pratama,XI.A,L,Bambang Pratama,081234567893,,active
-0061234572,10302,Siti Fatimah,XI.B,P,Muhammad Tahir,081234567894,,active
-0051234581,10101,Fadli Firmansyah,XII.A,L,Firmansyah,081234567895,fadli12a@gmail.com,active
-0051234582,10102,Dewi Sartika,XII.I,P,Sartono,081234567896,,active
+nis,nisn,full_name,class_name,gender,parent_name,parent_phone,email,password
+10601,0071234561,Andi Muhammad Fikri,X.A,L,Andi Rustam,081234567890,andi.fikri@smadap.sch.id,Siswa10601!
+10602,0071234562,Nurul Annisa,X.A,P,H. Mansyur,081234567891,nurul.annisa@smadap.sch.id,Siswa10602!
+10603,0071234563,Ahmad Gazali,X.B,L,Gazali Rahman,081234567892,ahmad.gazali@smadap.sch.id,Siswa10603!
+10604,0071234564,Siti Nurhaliza,XI.A,P,Baharuddin,081234567893,siti.nurhaliza@smadap.sch.id,Siswa10604!
+10605,0071234565,Muh. Rezky Pratama,XII.A,L,Bambang Pratama,081234567894,rezky.pratama@smadap.sch.id,Siswa10605!

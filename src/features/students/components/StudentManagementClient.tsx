@@ -4,6 +4,7 @@ import { useState, useTransition, useEffect, useCallback } from "react";
 import {
   GraduationCap,
   UserPlus,
+  Upload,
   Search,
   Filter,
   CheckCircle2,
@@ -31,6 +32,7 @@ import {
 } from "@/features/students/actions";
 import StudentTable from "@/features/students/components/StudentTable";
 import StudentModal from "@/features/students/components/StudentModal";
+import BulkImportStudentsModal from "@/features/students/components/BulkImportStudentsModal";
 import ResetStudentPasswordModal from "@/features/students/components/ResetStudentPasswordModal";
 import DeleteStudentDialog from "@/features/students/components/DeleteStudentDialog";
 import StudentPaginationControls from "@/features/students/components/StudentPaginationControls";
@@ -72,6 +74,7 @@ export default function StudentManagementClient({
 
   // Modals & Dialogs
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isBulkImportOpen, setIsBulkImportOpen] = useState(false);
   const [editingStudent, setEditingStudent] = useState<StudentItem | null>(null);
 
   const [isResetOpen, setIsResetOpen] = useState(false);
@@ -258,8 +261,17 @@ export default function StudentManagementClient({
           </button>
 
           <button
+            onClick={() => setIsBulkImportOpen(true)}
+            className="flex items-center gap-2 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 rounded-xl text-xs font-semibold shadow-2xs transition cursor-pointer"
+            title="Import Massal Siswa via File CSV"
+          >
+            <Upload className="w-4 h-4 text-slate-600" />
+            <span>Import CSV</span>
+          </button>
+
+          <button
             onClick={handleOpenAdd}
-            className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs transition"
+            className="flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs transition cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
             <span>Tambah Siswa</span>
@@ -486,6 +498,14 @@ export default function StudentManagementClient({
       />
 
       {/* Modals */}
+      <BulkImportStudentsModal
+        isOpen={isBulkImportOpen}
+        onClose={() => setIsBulkImportOpen(false)}
+        onSuccess={() => {
+          fetchStudents();
+        }}
+      />
+
       <StudentModal
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
