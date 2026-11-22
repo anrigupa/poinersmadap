@@ -6,26 +6,29 @@ import { motion } from "framer-motion";
 interface ShieldCenterpieceProps {
   /**
    * Set ke true jika file video hasil generate Gemini/Argon Medium sudah ditaruh di:
-   * public/assets/shield-intro.mp4
+   * public/assets/shield-intro.mp4 atau shield.webm
    */
   useCustomVideo?: boolean;
 }
 
-export default function ShieldCenterpiece({ useCustomVideo = false }: ShieldCenterpieceProps) {
+const ShieldCenterpiece = React.memo(function ShieldCenterpiece({ useCustomVideo = false }: ShieldCenterpieceProps) {
   const [videoError, setVideoError] = useState(false);
 
   return (
     <div className="relative w-full h-full flex items-end justify-center pointer-events-none select-none overflow-hidden">
-      {/*Jika user sudah menaruh file video shield-intro.mp4 di public/assets/ */}
+      {/*Jika user sudah menaruh file video shield.webm di public/assets/ */}
       {useCustomVideo && !videoError ? (
         <video
-          src="/assets/shield-intro.mp4"
           autoPlay
           muted
           playsInline
+          preload="metadata"
+          poster="/assets/shield-poster.webp"
           onError={() => setVideoError(true)}
           className="w-full h-full object-cover object-center scale-105"
-        />
+        >
+          <source src="/assets/shield.webm" type="video/webm" />
+        </video>
       ) : (
         /* Animasi Fallback Perisai Kaca 3D (Mirip koreografi referensi: meluncur dari kiri-atas dengan motion blur lalu berhenti di tengah-bawah) */
         <motion.div
@@ -152,4 +155,6 @@ export default function ShieldCenterpiece({ useCustomVideo = false }: ShieldCent
       )}
     </div>
   );
-}
+});
+
+export default ShieldCenterpiece;

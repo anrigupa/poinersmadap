@@ -15,6 +15,6 @@ export const config = {
      * - assets/* (public 3D assets/videos/images)
      * - public files with extensions (.svg, .png, .jpg, .mp4, etc.)
      */
-    "/((?!_next/static|_next/image|favicon.ico|assets/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|mp4)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|assets/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|webm|mp4)$).*)",
   ],
 };

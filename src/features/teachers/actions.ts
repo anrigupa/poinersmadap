@@ -203,6 +203,7 @@ async function queryTeachersInternal(
             nip: d.nip,
             fullName: profile.full_name || "Nama Guru",
             email: profile.email || "-",
+            username: (profile as any).username || (profile.email && profile.email.includes("@") ? profile.email.split("@")[0] : null),
             teacher_type: resolvedType,
             specialization: d.specialization || "guru_mapel",
             assignedClass: d.assigned_class,
@@ -347,6 +348,7 @@ export async function addTeacherAction(
     nip,
     fullName,
     email,
+    username,
     teacher_type,
     specialization,
     phoneNumber,
@@ -359,6 +361,10 @@ export async function addTeacherAction(
       : "teacher";
   const resolvedSpecialization =
     resolvedTeacherType === "counselor" ? "guru_bk" : specialization;
+  const resolvedEmail = email.includes("@")
+    ? email.trim().toLowerCase()
+    : `${email.trim().toLowerCase()}@smadap.sch.id`;
+  const newUsername = (username?.trim() || resolvedEmail.split("@")[0]).toLowerCase();
   const defaultPassword = temporaryPassword || "Guru123!";
   const generatedProfileId = `usr-guru-${Date.now()}`;
   const generatedTeacherId = `tch-${Date.now()}`;
@@ -380,7 +386,7 @@ export async function addTeacherAction(
 
       if (process.env.SUPABASE_SERVICE_ROLE_KEY) {
         const { data: adminAuthData, error: adminAuthError } = await (supabase as any).auth.admin.createUser({
-          email,
+          email: resolvedEmail,
           password: defaultPassword,
           email_confirm: true,
           app_metadata: {
@@ -389,6 +395,7 @@ export async function addTeacherAction(
           },
           user_metadata: {
             full_name: fullName,
+            username: newUsername,
             role: "teacher",
             teacher_type: resolvedTeacherType,
             nip,
@@ -401,11 +408,12 @@ export async function addTeacherAction(
         authUserId = adminAuthData?.user?.id || null;
       } else {
         const { data: authData, error: authError } = await supabase.auth.signUp({
-          email,
+          email: resolvedEmail,
           password: defaultPassword,
           options: {
             data: {
               full_name: fullName,
+              username: newUsername,
               role: "teacher",
               teacher_type: resolvedTeacherType,
               nip,
@@ -420,13 +428,19 @@ export async function addTeacherAction(
 
       if (authUserId) {
         // 2. Insert into profiles table
-        await supabase.from("profiles").upsert({
+        const profilePayload: Record<string, any> = {
           id: authUserId,
-          email,
+          email: resolvedEmail,
+          username: newUsername,
           full_name: fullName,
           role: "teacher",
           phone_number: phoneNumber || null,
-        });
+        };
+        let { error: profErr } = await supabase.from("profiles").upsert(profilePayload);
+        if (profErr && profErr.message?.toLowerCase().includes("username")) {
+          const { username: _, ...fallbackPayload } = profilePayload;
+          await supabase.from("profiles").upsert(fallbackPayload);
+        }
 
         // 3. Insert into teachers table (with safe fallback if teacher_type/phone_number column migration hasn't run yet)
         let { data: teacherRecord, error: teacherError } = await supabase
@@ -548,13 +562,18 @@ export async function editTeacherAction(
     };
   }
 
-  const { nip, fullName, email, teacher_type, specialization, phoneNumber, assignedClass } = parsed.data;
+  const { nip, fullName, email, username, teacher_type, specialization, phoneNumber, assignedClass } = parsed.data;
   const resolvedTeacherType: "teacher" | "counselor" =
     teacher_type === "counselor" || specialization === "guru_bk"
       ? "counselor"
       : "teacher";
   const resolvedSpecialization =
     resolvedTeacherType === "counselor" ? "guru_bk" : specialization;
+
+  const resolvedEmail = email.includes("@")
+    ? email.trim().toLowerCase()
+    : `${email.trim().toLowerCase()}@smadap.sch.id`;
+  const newUsername = (username?.trim() || resolvedEmail.split("@")[0]).toLowerCase();
 
   // Check NIP uniqueness across other teachers
   if (INITIAL_TEACHERS.some((t) => t.nip === nip && t.id !== id)) {
@@ -566,20 +585,82 @@ export async function editTeacherAction(
 
   if (isSupabaseLive()) {
     try {
-      const supabase = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : await createClient();
+      const supabaseAdmin = process.env.SUPABASE_SERVICE_ROLE_KEY ? createAdminClient() : await createClient();
 
-      // Update profiles
-      await supabase
+      // 1. Update credentials and metadata in Supabase Auth (auth.users)
+      if (process.env.SUPABASE_SERVICE_ROLE_KEY && (supabaseAdmin as any).auth?.admin) {
+        let existingMetadata: Record<string, any> = {};
+        try {
+          const { data: userData } = await (supabaseAdmin as any).auth.admin.getUserById(profileId);
+          if (userData?.user?.user_metadata) {
+            existingMetadata = userData.user.user_metadata;
+          }
+        } catch {
+          // Continue if getUserById fails
+        }
+
+        const { error: authUpdateErr } = await (supabaseAdmin as any).auth.admin.updateUserById(profileId, {
+          email: resolvedEmail,
+          email_confirm: true,
+          user_metadata: {
+            ...existingMetadata,
+            full_name: fullName,
+            username: newUsername,
+            nip,
+            teacher_type: resolvedTeacherType,
+          },
+        });
+
+        if (authUpdateErr) {
+          const errMsg = authUpdateErr.message?.toLowerCase() || "";
+          if (
+            errMsg.includes("already registered") ||
+            errMsg.includes("already exists") ||
+            errMsg.includes("unique")
+          ) {
+            return {
+              success: false,
+              message: `Email "${resolvedEmail}" atau username "${newUsername}" sudah digunakan oleh akun lain. Silakan gunakan email/username lain.`,
+            };
+          }
+          return {
+            success: false,
+            message: `Gagal memperbarui akun autentikasi di Supabase Auth: ${authUpdateErr.message}`,
+          };
+        }
+      }
+
+      // 2. Update profiles table (atomic sync with auth.users)
+      const profileUpdates: Record<string, any> = {
+        full_name: fullName,
+        email: resolvedEmail,
+        phone_number: phoneNumber || null,
+        updated_at: new Date().toISOString(),
+      };
+      if (newUsername) {
+        profileUpdates.username = newUsername;
+      }
+
+      let { error: profError } = await supabaseAdmin
         .from("profiles")
-        .update({
-          full_name: fullName,
-          email,
-          phone_number: phoneNumber || null,
-        })
+        .update(profileUpdates)
         .eq("id", profileId);
 
-      // Update teachers (with safe fallback if teacher_type/phone_number column migration hasn't run yet)
-      let { error: tchError } = await supabase
+      if (profError && profError.message?.toLowerCase().includes("username")) {
+        const { username: _, ...fallbackProfiles } = profileUpdates;
+        const res = await supabaseAdmin.from("profiles").update(fallbackProfiles).eq("id", profileId);
+        profError = res.error;
+      }
+
+      if (profError) {
+        return {
+          success: false,
+          message: `Gagal memperbarui data profil guru di database: ${profError.message}`,
+        };
+      }
+
+      // 3. Update teachers table (with safe fallback if teacher_type/phone_number column migration hasn't run yet)
+      let { error: tchError } = await supabaseAdmin
         .from("teachers")
         .update({
           nip,
@@ -587,6 +668,7 @@ export async function editTeacherAction(
           specialization: resolvedSpecialization,
           assigned_class: assignedClass || null,
           phone_number: phoneNumber.trim(),
+          updated_at: new Date().toISOString(),
         })
         .eq("id", id);
 
@@ -594,27 +676,38 @@ export async function editTeacherAction(
         tchError &&
         (tchError.message?.includes("teacher_type") || tchError.message?.includes("phone_number"))
       ) {
-        const fallbackUpdate = await supabase
+        const fallbackUpdate = await supabaseAdmin
           .from("teachers")
           .update({
             nip,
             specialization: resolvedSpecialization,
             assigned_class: assignedClass || null,
+            updated_at: new Date().toISOString(),
           })
           .eq("id", id);
         tchError = fallbackUpdate.error;
       }
 
-      if (!tchError) {
-        safeRevalidatePath("/admin/teachers");
-        safeRevalidatePath("/");
+      if (tchError) {
         return {
-          success: true,
-          message: `Data Guru ${fullName} berhasil diperbarui.`,
+          success: false,
+          message: `Gagal memperbarui data penugasan guru: ${tchError.message}`,
         };
       }
-    } catch (err) {
+
+      safeRevalidatePath("/admin/teachers");
+      safeRevalidatePath("/guru/profile");
+      safeRevalidatePath("/");
+      return {
+        success: true,
+        message: `Data Guru ${fullName} berhasil diperbarui dan disinkronkan ke akun login.`,
+      };
+    } catch (err: any) {
       console.warn("Supabase edit teacher error:", err);
+      return {
+        success: false,
+        message: `Terjadi kesalahan server saat memperbarui data guru: ${err.message || err}`,
+      };
     }
   }
 
@@ -624,7 +717,8 @@ export async function editTeacherAction(
       ...INITIAL_TEACHERS[idx],
       nip,
       fullName,
-      email,
+      email: resolvedEmail,
+      username: newUsername,
       teacher_type: resolvedTeacherType,
       specialization: resolvedSpecialization,
       assignedClass: assignedClass || null,
@@ -633,6 +727,7 @@ export async function editTeacherAction(
   }
 
   safeRevalidatePath("/admin/teachers");
+  safeRevalidatePath("/guru/profile");
   safeRevalidatePath("/");
   return {
     success: true,

@@ -135,6 +135,24 @@ export async function signInAction(rawInput: unknown): Promise<AuthActionResult>
           if (joinedRole && typeof joinedRole === "string") {
             preAuthProfileRole = joinedRole;
           }
+
+          // If not found by NIP, check username or email in profiles
+          if (!lookupEmail) {
+            try {
+              const { data: teacherProfile } = await adminDb
+                .from("profiles")
+                .select("email, role")
+                .in("role", ["teacher", "guru"])
+                .or(`email.ilike.${normalizedId}@smadap.sch.id,email.ilike.${normalizedId}@%,email.ilike.${normalizedId}`)
+                .maybeSingle();
+              if (teacherProfile?.email) {
+                lookupEmail = teacherProfile.email.trim().toLowerCase();
+                preAuthProfileRole = teacherProfile.role;
+              }
+            } catch {
+              // fallback
+            }
+          }
         } else if (targetRole === "siswa") {
           // Student: NIS / NISN -> students -> profile -> email
           const { data: studentLookup } = await adminDb

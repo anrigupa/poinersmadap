@@ -35,6 +35,7 @@ export default function TeacherModal({
     defaultValues: {
       nip: "",
       fullName: "",
+      username: "",
       email: "",
       teacher_type: "teacher",
       specialization: "guru_mapel",
@@ -53,9 +54,15 @@ export default function TeacherModal({
         teacherToEdit.teacher_type === "counselor" || teacherToEdit.specialization === "guru_bk"
           ? "counselor"
           : "teacher";
+      const initialUsername =
+        teacherToEdit.username ||
+        (teacherToEdit.email?.includes("@")
+          ? teacherToEdit.email.split("@")[0]
+          : teacherToEdit.email || "");
       reset({
         nip: teacherToEdit.nip,
         fullName: teacherToEdit.fullName,
+        username: initialUsername,
         email: teacherToEdit.email,
         teacher_type: resolvedType,
         specialization: teacherToEdit.specialization as TeacherSpecialization,
@@ -67,6 +74,7 @@ export default function TeacherModal({
       reset({
         nip: "",
         fullName: "",
+        username: "",
         email: "",
         teacher_type: "teacher",
         specialization: "guru_mapel",
@@ -173,11 +181,28 @@ export default function TeacherModal({
             {errors.fullName && <p className="text-[11px] text-rose-500 mt-1">{errors.fullName.message}</p>}
           </div>
 
-          {/* Email & Phone Number Fields */}
+          {/* Username & Email Fields */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Alamat Email (Username Akun) <span className="text-rose-500">*</span>
+                Username Akun <span className="text-slate-400 font-normal">(opsional)</span>
+              </label>
+              <input
+                type="text"
+                {...register("username")}
+                placeholder="Contoh: guru.bk"
+                className={`w-full px-3.5 py-2.5 rounded-xl border text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 transition ${
+                  errors.username
+                    ? "border-rose-300 focus:ring-rose-200"
+                    : "border-slate-200 focus:ring-blue-500/20 focus:border-blue-600"
+                }`}
+              />
+              {errors.username && <p className="text-[11px] text-rose-500 mt-1">{errors.username.message}</p>}
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Alamat Email <span className="text-rose-500">*</span>
               </label>
               <input
                 type="email"
@@ -191,28 +216,29 @@ export default function TeacherModal({
               />
               {errors.email && <p className="text-[11px] text-rose-500 mt-1">{errors.email.message}</p>}
             </div>
+          </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Nomor HP / WhatsApp <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  {...register("phoneNumber")}
-                  placeholder="Contoh: 081234567890"
-                  className={`w-full pl-8 pr-3.5 py-2.5 rounded-xl border text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 transition ${
-                    errors.phoneNumber
-                      ? "border-rose-300 focus:ring-rose-200"
-                      : "border-slate-200 focus:ring-blue-500/20 focus:border-blue-600"
-                  }`}
-                />
-              </div>
-              {errors.phoneNumber && (
-                <p className="text-[11px] text-rose-500 mt-1">{errors.phoneNumber.message}</p>
-              )}
+          {/* Nomor HP / WhatsApp */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Nomor HP / WhatsApp <span className="text-rose-500">*</span>
+            </label>
+            <div className="relative">
+              <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                {...register("phoneNumber")}
+                placeholder="Contoh: 081234567890"
+                className={`w-full pl-8 pr-3.5 py-2.5 rounded-xl border text-xs font-mono text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 transition ${
+                  errors.phoneNumber
+                    ? "border-rose-300 focus:ring-rose-200"
+                    : "border-slate-200 focus:ring-blue-500/20 focus:border-blue-600"
+                }`}
+              />
             </div>
+            {errors.phoneNumber && (
+              <p className="text-[11px] text-rose-500 mt-1">{errors.phoneNumber.message}</p>
+            )}
           </div>
 
           {/* Teacher Type Selector (Guru Mata Pelajaran vs Guru BK) */}

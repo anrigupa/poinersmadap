@@ -12,6 +12,7 @@ export interface TeacherItem {
   nip: string; // Nomor Induk Pegawai
   fullName: string;
   email: string;
+  username?: string | null;
   teacher_type: TeacherType;
   specialization: TeacherSpecialization;
   assignedClass?: string | null;

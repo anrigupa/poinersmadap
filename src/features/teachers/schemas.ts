@@ -14,6 +14,13 @@ export const teacherFormSchema = z.object({
     .string()
     .email("Format alamat email tidak valid")
     .max(100, "Email maksimal 100 karakter"),
+  username: z
+    .string()
+    .min(3, "Username minimal 3 karakter")
+    .max(50, "Username maksimal 50 karakter")
+    .regex(/^[a-zA-Z0-9._-]+$/, "Username hanya boleh berisi huruf, angka, titik, strip, atau underscore")
+    .optional()
+    .or(z.literal("")),
   teacher_type: z.enum(["teacher", "counselor"]),
   specialization: z.enum([
     "guru_piket",

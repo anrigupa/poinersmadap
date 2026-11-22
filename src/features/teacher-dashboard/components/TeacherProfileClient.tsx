@@ -102,19 +102,19 @@ export default function TeacherProfileClient({
   const formattedWaLink = `https://wa.me/${rawPhone.replace(/\D/g, "")}`;
 
   return (
-    <div className="space-y-8 max-w-5xl mx-auto pb-8">
+    <div className="space-y-8 max-w-5xl mx-auto pb-24 md:pb-8">
       {/* ============================================================== */}
       {/* PROFIL GURU HERO                                               */}
       {/* Banner (school info) + Avatar | Teacher Info | Status Role     */}
       {/* ============================================================== */}
       <section className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
         {/* --- Blue Banner with School Information --- */}
-        <div className="relative h-36 sm:h-40 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 overflow-hidden">
+        <div className="relative z-0 h-36 sm:h-40 bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 overflow-hidden">
           {/* Decorative shapes (purely visual) */}
           <div aria-hidden className="pointer-events-none absolute -top-16 -right-10 w-64 h-64 rounded-full bg-white/10" />
           <div aria-hidden className="pointer-events-none absolute -bottom-20 right-32 w-48 h-48 rounded-full bg-white/5" />
 
-          <div className="relative h-full px-6 sm:px-8 pt-5 sm:pt-6 flex items-start justify-between gap-4">
+          <div className="relative h-full px-6 sm:px-8 py-5 sm:py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/20 backdrop-blur-sm text-white flex items-center justify-center shrink-0">
                 <School className="w-5 h-5" />
@@ -129,7 +129,7 @@ export default function TeacherProfileClient({
               </div>
             </div>
 
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-white/15 text-white border border-white/20 backdrop-blur-sm shrink-0">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-white/15 text-white border border-white/20 backdrop-blur-sm shrink-0">
               <Calendar className="w-3.5 h-3.5" />
               TA {academicYear}
             </span>
@@ -140,7 +140,7 @@ export default function TeacherProfileClient({
         <div className="px-6 sm:px-8 pb-6">
           <div className="grid grid-cols-1 md:grid-cols-[auto_1fr] lg:grid-cols-[auto_1fr_auto] items-center gap-x-6 gap-y-4">
             {/* Column 1: Avatar (overlaps banner) */}
-            <div className="-mt-14 sm:-mt-16 flex justify-center md:justify-start">
+            <div className="relative z-10 -mt-10 sm:-mt-12 flex justify-center md:justify-start">
               <div className="w-28 h-28 sm:w-32 sm:h-32 rounded-3xl bg-white dark:bg-slate-900 p-1.5 shadow-lg ring-1 ring-slate-200/80 dark:ring-slate-700">
                 <div className="w-full h-full rounded-[1.25rem] bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-black text-3xl sm:text-4xl flex items-center justify-center tracking-tight select-none">
                   {initials}
