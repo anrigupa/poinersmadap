@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { ArrowUpRight, Shield, Globe2, Sparkles, ShieldCheck } from "lucide-react";
 import ShieldCenterpiece from "@/components/ShieldCenterpiece";
 import QuickModals from "@/components/QuickModals";
+import PwaInstallButton from "@/components/PwaInstallButton";
 import { SiswaTertibStats } from "@/features/students/types";
 import { createClient } from "@/lib/supabase/client";
 
@@ -89,25 +90,28 @@ export default function LandingPageClient({ initialStats }: LandingPageClientPro
         initial={{ y: -30, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         transition={{ delay: 1.15, duration: 0.75, ease: [0.22, 1, 0.36, 1] }}
-        className="relative z-30 w-full max-w-[1440px] mx-auto px-6 sm:px-12 pt-6 flex items-center justify-between"
+        className="relative z-30 w-full max-w-[1440px] mx-auto px-4 sm:px-12 pt-6 flex items-center justify-between gap-2"
       >
         {/* Logo Kiri (Branding POINER SMADAP - Non-clickable) */}
-        <div className="flex items-center gap-2.5 select-none">
-          <div className="w-9 h-9 rounded-full bg-white/80 backdrop-blur-md border border-white flex items-center justify-center shadow-sm">
+        <div className="flex items-center gap-2 sm:gap-2.5 select-none">
+          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/80 backdrop-blur-md border border-white flex items-center justify-center shadow-sm">
             <Shield className="w-4 h-4 text-blue-600 fill-blue-600/20" />
           </div>
-          <span className="font-bold tracking-tight text-slate-800 text-xs sm:text-sm">
+          <span className="font-bold tracking-tight text-slate-800 text-xs sm:text-sm whitespace-nowrap">
             POINER <span className="text-blue-600">SMADAP</span>
           </span>
         </div>
 
-        {/* Tombol Masuk Kanan Atas (Direct navigation to /login) */}
-        <Link
-          href="/login"
-          className="px-5 py-2 rounded-full bg-white/90 hover:bg-white text-slate-800 text-xs font-semibold shadow-sm border border-white transition hover:scale-105 active:scale-95 flex items-center gap-1.5"
-        >
-          <span>Masuk</span>
-        </Link>
+        {/* Tombol Pasang Aplikasi & Masuk Kanan Atas */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          <PwaInstallButton />
+          <Link
+            href="/login"
+            className="px-4 sm:px-5 py-2 rounded-full bg-white/90 hover:bg-white text-slate-800 text-xs font-semibold shadow-sm border border-white transition hover:scale-105 active:scale-95 flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span>Masuk</span>
+          </Link>
+        </div>
       </motion.header>
 
       {/* =====================================================================
