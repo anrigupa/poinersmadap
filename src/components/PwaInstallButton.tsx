@@ -169,7 +169,6 @@ export default function PwaInstallButton() {
         data-testid="pwa-install-button"
         className="px-3.5 sm:px-4 py-2 rounded-full glass-pill hover:bg-white/95 text-slate-800 text-xs font-semibold shadow-sm border border-white transition hover:scale-105 active:scale-95 flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
       >
-        <span aria-hidden="true">📲</span>
         <span>Pasang Aplikasi</span>
       </button>
 
