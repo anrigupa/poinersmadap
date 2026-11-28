@@ -149,7 +149,7 @@ export default function StudentViolationHistoryList({
 
                   {/* Reported By Teacher */}
                   <td className="py-4 px-4 sm:px-6 text-right font-medium text-slate-700 whitespace-nowrap text-xs sm:text-sm">
-                    {record.reportedByName}
+                    {record.reportingTeacherName}
                   </td>
                 </tr>
               );

@@ -1,6 +1,7 @@
 "use server";
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentSession } from "@/features/auth/actions/authActions";
 import {
   StudentDashboardData,
@@ -14,6 +15,52 @@ import {
 import { getStudentsAction } from "@/features/students/actions";
 import { StudentItem } from "@/features/students/types";
 import { formatMakassarDate } from "@/lib/dateUtils";
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Resolves only the display full_name for reporting teachers already referenced
+ * by the student's own RLS-verified violation rows. Never exposes email, phone,
+ * NIP, role metadata, or unrelated teacher records.
+ */
+async function resolveReportingTeacherNames(
+  teacherIds: string[]
+): Promise<Map<string, string>> {
+  const nameMap = new Map<string, string>();
+  const validIds = Array.from(
+    new Set(teacherIds.filter((id) => UUID_REGEX.test(id)))
+  );
+
+  if (validIds.length === 0 || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    return nameMap;
+  }
+
+  try {
+    const adminClient = createAdminClient();
+    const { data, error } = await adminClient
+      .from("teachers")
+      .select("id, profiles:profile_id (full_name)")
+      .in("id", validIds);
+
+    if (!error && data) {
+      for (const row of data as any[]) {
+        const profile = Array.isArray(row.profiles)
+          ? row.profiles[0]
+          : row.profiles;
+        const fullName =
+          typeof profile?.full_name === "string" ? profile.full_name.trim() : "";
+        if (row.id && fullName) {
+          nameMap.set(row.id, fullName);
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Reporting teacher display name resolution failed:", err);
+  }
+
+  return nameMap;
+}
 
 function isSupabaseLive(): boolean {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -249,6 +296,7 @@ export async function getStudentDashboardData(
           id,
           student_id,
           violation_type_id,
+          reported_by,
           points,
           notes,
           evidence_url,
@@ -265,7 +313,7 @@ export async function getStudentDashboardData(
             )
           ),
           teachers:reported_by (
-            nip,
+            id,
             profiles:profile_id (
               full_name
             )
@@ -278,10 +326,29 @@ export async function getStudentDashboardData(
       if (violationError) {
         console.error("Failed to fetch student violation history:", violationError.message);
       } else if (violationRows) {
-        for (const row of violationRows as any[]) {
-          // Defense-in-depth: ensure row strictly matches resolved student.id
-          if (row.student_id !== student.id) continue;
+        // Defense-in-depth: keep only rows strictly matching resolved student.id
+        const ownRows = (violationRows as any[]).filter(
+          (row) => row.student_id === student.id
+        );
 
+        // Batch-resolve full_name only for reporting teachers whose profile name was blocked by profiles RLS
+        const unresolvedTeacherIds: string[] = [];
+        for (const row of ownRows) {
+          const teacher = Array.isArray(row.teachers)
+            ? row.teachers[0]
+            : row.teachers;
+          const teacherProfile = Array.isArray(teacher?.profiles)
+            ? teacher.profiles[0]
+            : teacher?.profiles;
+          if (!teacherProfile?.full_name && typeof row.reported_by === "string") {
+            unresolvedTeacherIds.push(row.reported_by);
+          }
+        }
+
+        const resolvedTeacherNames =
+          await resolveReportingTeacherNames(unresolvedTeacherIds);
+
+        for (const row of ownRows) {
           const vType = Array.isArray(row.violation_types)
             ? row.violation_types[0]
             : row.violation_types;
@@ -301,9 +368,16 @@ export async function getStudentDashboardData(
           const rowPoints = Number(row.points) || 0;
           const rowStatus = row.status || "confirmed";
 
-          const reportedByName =
-            teacherProfile?.full_name ||
-            (teacher?.nip ? `Guru (NIP: ${teacher.nip})` : "Guru Pengawas");
+          const directFullName =
+            typeof teacherProfile?.full_name === "string"
+              ? teacherProfile.full_name.trim()
+              : "";
+          const scopedFullName =
+            typeof row.reported_by === "string"
+              ? resolvedTeacherNames.get(row.reported_by) || ""
+              : "";
+          const reportingTeacherName =
+            directFullName || scopedFullName || "Guru Pelapor";
 
           history.push({
             id: row.id,
@@ -314,7 +388,7 @@ export async function getStudentDashboardData(
             incidentDate: incDate,
             formattedDate,
             notes: row.notes || "-",
-            reportedByName,
+            reportingTeacherName,
             evidenceUrl: row.evidence_url || null,
             status: rowStatus,
           });

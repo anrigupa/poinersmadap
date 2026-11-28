@@ -57,7 +57,7 @@ export interface StudentViolationHistoryItem {
   incidentDate: string;
   formattedDate: string;
   notes: string;
-  reportedByName: string;
+  reportingTeacherName: string;
   evidenceUrl?: string | null;
   status: "confirmed" | "appealed" | "cancelled" | string;
 }
