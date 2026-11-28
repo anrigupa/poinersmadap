@@ -70,14 +70,25 @@ export default function StudentViolationHistoryList({
           </thead>
           <tbody className="divide-y divide-slate-100 text-sm">
             {items.map((record) => {
-              const isHeavy = record.categoryName === "Berat";
-              const isMedium = record.categoryName === "Sedang";
+              const catLower = record.categoryName.toLowerCase();
+              const isHeavy = catLower.includes("berat") || catLower.includes("pidana");
+              const isMedium = catLower.includes("sedang") || catLower.includes("etika");
+              const isGrooming = catLower.includes("kerapian") || catLower.includes("seragam");
 
               const catBadge = isHeavy
                 ? "bg-rose-100 text-rose-950 border-rose-300"
                 : isMedium
                 ? "bg-amber-100 text-amber-950 border-amber-300"
+                : isGrooming
+                ? "bg-emerald-100 text-emerald-950 border-emerald-300"
                 : "bg-blue-100 text-blue-950 border-blue-300";
+
+              const statusBadge =
+                record.status === "cancelled"
+                  ? { label: "Dibatalkan", cls: "bg-slate-100 text-slate-700 border-slate-300" }
+                  : record.status === "appealed"
+                  ? { label: "Diajukan Banding", cls: "bg-amber-100 text-amber-950 border-amber-300" }
+                  : null;
 
               return (
                 <tr key={record.id} className="hover:bg-slate-50/75 transition-colors group">
@@ -88,7 +99,7 @@ export default function StudentViolationHistoryList({
 
                   {/* Violation Rule */}
                   <td className="py-4 px-4">
-                    <div className="flex items-center gap-1.5 mb-1">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
                       <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-200">
                         {record.ruleCode}
                       </span>
@@ -97,6 +108,13 @@ export default function StudentViolationHistoryList({
                       >
                         {record.categoryName}
                       </span>
+                      {statusBadge && (
+                        <span
+                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${statusBadge.cls}`}
+                        >
+                          {statusBadge.label}
+                        </span>
+                      )}
                     </div>
                     <div className="font-semibold text-slate-900 max-w-xs text-xs sm:text-sm">
                       {record.violationName}

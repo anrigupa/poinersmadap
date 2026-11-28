@@ -12,6 +12,8 @@ import {
   ViolationStatusLevel,
 } from "@/features/student-dashboard/types";
 import { getStudentsAction } from "@/features/students/actions";
+import { StudentItem } from "@/features/students/types";
+import { formatMakassarDate } from "@/lib/dateUtils";
 
 function isSupabaseLive(): boolean {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -117,14 +119,82 @@ export async function getStudentDashboardData(
   // Only administrators are permitted to override target profileId / NIS.
   // Students and non-admin teachers are strictly bound to their own session.
   const isAdmin = session.user.role === "admin";
+  const isStudent = session.user.role === "siswa";
   const currentUserId = isAdmin && overrideProfileId ? overrideProfileId : session.user.id;
-  const currentNis = isAdmin && overrideNis ? overrideNis : (session.user.nis || "10293");
+  const currentNis = isAdmin && overrideNis ? overrideNis : session.user.nis;
 
-  // 1. Resolve Student Record
-  const studentsRes = await getStudentsAction({ pageSize: 100 });
-  let student = studentsRes.items.find(
-    (s) => s.profileId === currentUserId || s.nis === currentNis
-  );
+  const supabase = isSupabaseLive() ? await createClient() : null;
+
+  // 1. Resolve Student Record (Prefer RLS-enforced authenticated client first)
+  let student: StudentItem | undefined;
+
+  if (supabase && (isStudent || isAdmin)) {
+    try {
+      let studentQuery = supabase
+        .from("students")
+        .select(
+          `
+          id,
+          profile_id,
+          nis,
+          nisn,
+          class_name,
+          gender,
+          parent_name,
+          parent_phone,
+          total_violation_points,
+          total_merit_points,
+          status,
+          created_at,
+          profiles:profile_id (
+            id,
+            email,
+            full_name
+          )
+        `
+        );
+
+      if (isAdmin && overrideNis && !overrideProfileId) {
+        studentQuery = studentQuery.eq("nis", overrideNis);
+      } else {
+        studentQuery = studentQuery.eq("profile_id", currentUserId);
+      }
+
+      const { data: studentRow, error: studentErr } = await studentQuery.maybeSingle();
+
+      if (!studentErr && studentRow) {
+        const prof = Array.isArray(studentRow.profiles)
+          ? studentRow.profiles[0]
+          : studentRow.profiles;
+        student = {
+          id: studentRow.id,
+          profileId: studentRow.profile_id,
+          nisn: studentRow.nisn || "",
+          nis: studentRow.nis,
+          fullName: prof?.full_name || session.user.fullName || "Siswa SMADAP",
+          email: prof?.email || session.user.email || `${studentRow.nis}@smadap.sch.id`,
+          className: studentRow.class_name,
+          gender: (studentRow.gender as "L" | "P") || "L",
+          totalViolationPoints: studentRow.total_violation_points || 0,
+          totalMeritPoints: studentRow.total_merit_points || 0,
+          status: studentRow.status || "active",
+          parentName: studentRow.parent_name,
+          parentPhone: studentRow.parent_phone,
+          createdAt: studentRow.created_at,
+        };
+      }
+    } catch (err) {
+      console.warn("Authenticated student lookup fallback:", err);
+    }
+  }
+
+  // Fallback for non-cookie test contexts or NIS-based lookup
+  if (!student && (isStudent || isAdmin)) {
+    const studentsRes = await getStudentsAction({ pageSize: 100 });
+    student = studentsRes.items.find(
+      (s) => s.profileId === currentUserId || (Boolean(currentNis) && s.nis === currentNis)
+    );
+  }
 
   // If student record not found, adopt session profile data cleanly instead of demo student in production
   const violationPoints = student ? student.totalViolationPoints : 0;
@@ -160,84 +230,220 @@ export async function getStudentDashboardData(
     recommendation: levelInfo.recommendation,
   };
 
-  // 2. Incident History (Only use fallback demo incidents in development mode)
-  const isDev = process.env.NODE_ENV === "development";
-  const history: StudentViolationHistoryItem[] = isDev && violationPoints > 0 ? [
-    {
-      id: "hist-01",
-      ruleCode: "K-02",
-      violationName: "Atribut seragam sekolah tidak lengkap (Dasi/Sabuk/Kaos Kaki)",
-      categoryName: "Ringan",
-      points: 5,
-      incidentDate: "2026-11-02T07:15:00",
-      formattedDate: "02 Nov 2026, 07:15 WITA",
-      notes: "Siswa kedapatan tidak mengenakan dasi upacara saat apel pagi.",
-      reportedByName: "Siti Rahmawati, S.Pd (BK)",
-      evidenceUrl: "https://images.unsplash.com/photo-1580582932707-520aed937b7b?w=600",
-      status: "confirmed",
-    },
-    {
-      id: "hist-02",
-      ruleCode: "S-01",
-      violationName: "Meninggalkan jam pelajaran tanpa izin dari guru piket / mapel (Membolos)",
-      categoryName: "Sedang",
-      points: 15,
-      incidentDate: "2026-10-18T10:30:00",
-      formattedDate: "18 Okt 2026, 10:30 WITA",
-      notes: "Terlihat berada di warung luar pagar sekolah pada jam pelajaran ke-4.",
-      reportedByName: "Drs. Joko Susilo, M.Pd (Piket)",
-      evidenceUrl: null,
-      status: "confirmed",
-    },
-    {
-      id: "hist-03",
-      ruleCode: "K-01",
-      violationName: "Terlambat hadir di sekolah lebih dari 10 menit",
-      categoryName: "Ringan",
-      points: 5,
-      incidentDate: "2026-09-08T07:35:00",
-      formattedDate: "08 Sep 2026, 07:35 WITA",
-      notes: "Pintu gerbang telah ditutup, terlambat 15 menit.",
-      reportedByName: "Ahmad Fauzi, S.Pd",
-      evidenceUrl: null,
-      status: "confirmed",
-    },
-  ] : [];
+  // 2. Fetch Actual Incident History from public.student_violations (RLS Enforced + Strict Student Isolation)
+  const history: StudentViolationHistoryItem[] = [];
+  const activeViolationsForAnalytics: Array<{
+    points: number;
+    incidentDate: string;
+    categoryName: string;
+    severityLevel: number;
+    colorCode?: string | null;
+  }> = [];
 
-  // 3. Monthly Trends (Semester Ganjil 2026/2027)
-  const monthlyTrends: MonthlyTrendItem[] = [
-    { month: "Jul", points: 0, incidentCount: 0 },
-    { month: "Agu", points: 0, incidentCount: 0 },
-    { month: "Sep", points: isDev && violationPoints >= 5 ? 5 : 0, incidentCount: isDev && violationPoints >= 5 ? 1 : 0 },
-    { month: "Okt", points: isDev && violationPoints >= 20 ? 15 : 0, incidentCount: isDev && violationPoints >= 20 ? 1 : 0 },
-    { month: "Nov", points: isDev && violationPoints >= 25 ? 5 : 0, incidentCount: isDev && violationPoints >= 25 ? 1 : 0 },
-    { month: "Des", points: 0, incidentCount: 0 },
+  if (supabase && student?.id && (isStudent || isAdmin)) {
+    try {
+      const { data: violationRows, error: violationError } = await supabase
+        .from("student_violations")
+        .select(
+          `
+          id,
+          student_id,
+          violation_type_id,
+          points,
+          notes,
+          evidence_url,
+          incident_date,
+          status,
+          created_at,
+          violation_types:violation_type_id (
+            code,
+            name,
+            violation_categories:category_id (
+              name,
+              severity_level,
+              color_code
+            )
+          ),
+          teachers:reported_by (
+            nip,
+            profiles:profile_id (
+              full_name
+            )
+          )
+        `
+        )
+        .eq("student_id", student.id)
+        .order("incident_date", { ascending: false });
+
+      if (violationError) {
+        console.error("Failed to fetch student violation history:", violationError.message);
+      } else if (violationRows) {
+        for (const row of violationRows as any[]) {
+          // Defense-in-depth: ensure row strictly matches resolved student.id
+          if (row.student_id !== student.id) continue;
+
+          const vType = Array.isArray(row.violation_types)
+            ? row.violation_types[0]
+            : row.violation_types;
+          const vCat = Array.isArray(vType?.violation_categories)
+            ? vType.violation_categories[0]
+            : vType?.violation_categories;
+          const teacher = Array.isArray(row.teachers)
+            ? row.teachers[0]
+            : row.teachers;
+          const teacherProfile = Array.isArray(teacher?.profiles)
+            ? teacher.profiles[0]
+            : teacher?.profiles;
+
+          const incDate = row.incident_date || row.created_at;
+          const formattedDate = formatMakassarDate(incDate);
+          const categoryName = vCat?.name || "Umum";
+          const rowPoints = Number(row.points) || 0;
+          const rowStatus = row.status || "confirmed";
+
+          const reportedByName =
+            teacherProfile?.full_name ||
+            (teacher?.nip ? `Guru (NIP: ${teacher.nip})` : "Guru Pengawas");
+
+          history.push({
+            id: row.id,
+            ruleCode: vType?.code || "V-01",
+            violationName: vType?.name || "Pelanggaran Tata Tertib",
+            categoryName,
+            points: rowPoints,
+            incidentDate: incDate,
+            formattedDate,
+            notes: row.notes || "-",
+            reportedByName,
+            evidenceUrl: row.evidence_url || null,
+            status: rowStatus,
+          });
+
+          if (rowStatus !== "cancelled") {
+            activeViolationsForAnalytics.push({
+              points: rowPoints,
+              incidentDate: incDate,
+              categoryName,
+              severityLevel: Number(vCat?.severity_level) || 1,
+              colorCode: vCat?.color_code,
+            });
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Unexpected error fetching student violation history:", err);
+    }
+  }
+
+  // 3. Monthly Trends (Semester Ganjil: Juli - Desember in Asia/Makassar)
+  const semesterMonths = [
+    { monthIndex: 7, label: "Jul" },
+    { monthIndex: 8, label: "Agu" },
+    { monthIndex: 9, label: "Sep" },
+    { monthIndex: 10, label: "Okt" },
+    { monthIndex: 11, label: "Nov" },
+    { monthIndex: 12, label: "Des" },
   ];
 
-  // 4. Category Breakdown
-  const categoryBreakdown: CategoryBreakdownItem[] = [
-    {
-      categoryName: "Pelanggaran Ringan",
-      points: Math.min(10, violationPoints),
-      count: violationPoints > 0 ? (violationPoints >= 10 ? 2 : 1) : 0,
-      color: "bg-emerald-500",
-      percentage: violationPoints > 0 ? Math.round((Math.min(10, violationPoints) / violationPoints) * 100) : 0,
-    },
-    {
-      categoryName: "Pelanggaran Sedang",
-      points: Math.min(15, Math.max(violationPoints - 10, 0)),
-      count: violationPoints > 10 ? 1 : 0,
-      color: "bg-amber-500",
-      percentage: violationPoints > 0 ? Math.round((Math.min(15, Math.max(violationPoints - 10, 0)) / violationPoints) * 100) : 0,
-    },
-    {
-      categoryName: "Pelanggaran Berat",
-      points: Math.max(violationPoints - 25, 0),
-      count: violationPoints > 25 ? 1 : 0,
-      color: "bg-rose-500",
-      percentage: violationPoints > 0 ? Math.round((Math.max(violationPoints - 25, 0) / violationPoints) * 100) : 0,
-    },
-  ];
+  const monthlyMap = new Map<number, { points: number; incidentCount: number }>();
+  for (const m of semesterMonths) {
+    monthlyMap.set(m.monthIndex, { points: 0, incidentCount: 0 });
+  }
+
+  for (const item of activeViolationsForAnalytics) {
+    const parsedDate = new Date(item.incidentDate);
+    if (isNaN(parsedDate.getTime())) continue;
+    const monthStr = new Intl.DateTimeFormat("en-US", {
+      timeZone: "Asia/Makassar",
+      month: "numeric",
+    }).format(parsedDate);
+    const monthNum = parseInt(monthStr, 10);
+    const bucket = monthlyMap.get(monthNum);
+    if (bucket) {
+      bucket.points += item.points;
+      bucket.incidentCount += 1;
+    }
+  }
+
+  const monthlyTrends: MonthlyTrendItem[] = semesterMonths.map((m) => {
+    const bucket = monthlyMap.get(m.monthIndex) || { points: 0, incidentCount: 0 };
+    return {
+      month: m.label,
+      points: bucket.points,
+      incidentCount: bucket.incidentCount,
+    };
+  });
+
+  // 4. Category Breakdown (Derived strictly from actual student_violations records)
+  const totalActivePoints = activeViolationsForAnalytics.reduce(
+    (sum, item) => sum + item.points,
+    0
+  );
+
+  const resolveCategoryColor = (
+    categoryName: string,
+    severityLevel: number,
+    colorCode?: string | null
+  ): string => {
+    const lower = categoryName.toLowerCase();
+    if (severityLevel === 3 || lower.includes("berat") || lower.includes("pidana") || colorCode === "#ef4444") {
+      return "bg-rose-500";
+    }
+    if (severityLevel === 2 || lower.includes("sedang") || lower.includes("etika") || colorCode === "#f59e0b") {
+      return "bg-amber-500";
+    }
+    if (lower.includes("kerapian") || lower.includes("seragam") || colorCode === "#10b981") {
+      return "bg-emerald-500";
+    }
+    return "bg-blue-500";
+  };
+
+  let categoryBreakdown: CategoryBreakdownItem[] = [];
+
+  if (activeViolationsForAnalytics.length > 0) {
+    const categoryMap = new Map<
+      string,
+      { points: number; count: number; color: string }
+    >();
+
+    for (const item of activeViolationsForAnalytics) {
+      const existing = categoryMap.get(item.categoryName);
+      if (existing) {
+        existing.points += item.points;
+        existing.count += 1;
+      } else {
+        categoryMap.set(item.categoryName, {
+          points: item.points,
+          count: 1,
+          color: resolveCategoryColor(
+            item.categoryName,
+            item.severityLevel,
+            item.colorCode
+          ),
+        });
+      }
+    }
+
+    categoryBreakdown = Array.from(categoryMap.entries()).map(
+      ([categoryName, stats]) => ({
+        categoryName,
+        points: stats.points,
+        count: stats.count,
+        color: stats.color,
+        percentage:
+          totalActivePoints > 0
+            ? Math.round((stats.points / totalActivePoints) * 100)
+            : 0,
+      })
+    );
+  } else {
+    categoryBreakdown = [
+      { categoryName: "Kedisiplinan & Waktu", points: 0, count: 0, color: "bg-blue-500", percentage: 0 },
+      { categoryName: "Kerapian & Seragam", points: 0, count: 0, color: "bg-emerald-500", percentage: 0 },
+      { categoryName: "Etika & Perilaku", points: 0, count: 0, color: "bg-amber-500", percentage: 0 },
+      { categoryName: "Pelanggaran Berat & Pidana", points: 0, count: 0, color: "bg-rose-500", percentage: 0 },
+    ];
+  }
 
   return {
     profile,
